@@ -22,6 +22,7 @@ struct RemoteConfig: Codable, Sendable {
 
     static let bundled = RemoteConfig(
         endpoints: [
+            "http://[2409:8a55:c8d4:5dc0:2e0:4cff:fe68:f5a]:3003",
             "http://wq.watchqq-nany.asia",
             "https://wq.watchqq-nany.asia",
         ],

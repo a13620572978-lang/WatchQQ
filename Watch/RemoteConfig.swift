@@ -22,8 +22,8 @@ struct RemoteConfig: Codable, Sendable {
 
     static let bundled = RemoteConfig(
         endpoints: [
-            "https://wq.watchqq-nany.asia",
             "http://wq.watchqq-nany.asia",
+            "https://wq.watchqq-nany.asia",
         ],
         features: Features(voice: true, stickers: true, images: true, transcribe: true),
         texts: Texts(emptyTitle: "还没有会话", connectFailed: "连不上网关")

@@ -1,0 +1,147 @@
+<!DOCTYPE html>
+<html lang="zh">
+<head>
+<meta charset="utf-8">
+<style>
+  * { margin:0; padding:0; box-sizing:border-box; }
+  html,body { width:1600px; height:1100px; overflow:hidden; }
+  body {
+    background:
+      radial-gradient(700px 500px at 18% 20%, rgba(51,199,214,.16), transparent 60%),
+      radial-gradient(700px 520px at 82% 78%, rgba(46,108,246,.14), transparent 60%),
+      linear-gradient(160deg, #0b1016 0%, #0e1a20 55%, #0a0f14 100%);
+    display:flex; align-items:center; justify-content:center;
+    font-family:-apple-system,"SF Pro Display","Segoe UI","PingFang SC",sans-serif;
+    color:#e8eef2;
+  }
+  .stage { display:flex; align-items:center; gap:110px; }
+  /* ---------- iPhone ---------- */
+  .phone {
+    position:relative; width:392px; height:812px;
+    border-radius:66px;
+    background:linear-gradient(150deg,#3a3f45,#14171a 30%,#0a0c0e 70%,#2c3137);
+    box-shadow:
+      0 0 0 2px rgba(255,255,255,.10),
+      0 0 0 6px #060708,
+      0 40px 90px rgba(0,0,0,.65),
+      0 0 70px rgba(51,199,214,.10);
+    padding:11px;
+  }
+  .phone .screen {
+    position:relative; width:100%; height:100%; border-radius:56px; overflow:hidden;
+    background:linear-gradient(160deg,#0a1418 0%,#0d2026 55%,#081014 100%);
+  }
+  .island {
+    position:absolute; top:14px; left:50%; transform:translateX(-50%);
+    width:118px; height:33px; border-radius:20px; background:#050607; z-index:5;
+  }
+  .app {
+    position:absolute; inset:0; padding:70px 26px 30px;
+    display:flex; flex-direction:column;
+  }
+  .app .top { display:flex; align-items:center; justify-content:space-between; }
+  .brand { font-size:22px; font-weight:700; letter-spacing:.2px; }
+  .brand span { color:#33c7d6; }
+  .dot { display:inline-block; width:7px; height:7px; border-radius:50%; background:#31d15a; margin-right:6px; vertical-align:2px; }
+  .sub { color:#8b98a3; font-size:12px; margin-top:4px; }
+  .conv {
+    margin-top:26px; display:flex; flex-direction:column; gap:14px;
+  }
+  .row {
+    display:flex; align-items:center; gap:14px; padding:14px;
+    border-radius:18px; background:rgba(255,255,255,.055);
+    border:1px solid rgba(255,255,255,.06);
+  }
+  .ava { width:44px; height:44px; border-radius:50%; flex:0 0 auto; }
+  .a1 { background:linear-gradient(135deg,#33c7d6,#2e6cf6); }
+  .a2 { background:linear-gradient(135deg,#c07ae0,#5b6cf6); }
+  .a3 { background:linear-gradient(135deg,#f0b060,#e05a6a); }
+  .row .txt { flex:1; min-width:0; }
+  .row .name { font-size:14px; font-weight:600; }
+  .row .msg { font-size:12px; color:#8b98a3; margin-top:3px; }
+  .row .time { font-size:11px; color:#6b7883; }
+  .badge { background:#e5484d; color:#fff; font-size:10px; border-radius:10px; padding:2px 6px; font-weight:700; }
+  .composer {
+    margin-top:auto; display:flex; align-items:center; gap:10px;
+    background:rgba(255,255,255,.07); border:1px solid rgba(255,255,255,.07);
+    border-radius:22px; padding:10px 14px;
+  }
+  .composer .ph { color:#8b98a3; font-size:13px; flex:1; }
+  .composer .act { width:28px; height:28px; border-radius:50%; background:rgba(255,255,255,.09); }
+  /* side buttons */
+  .btn-power { position:absolute; right:-3px; top:210px; width:4px; height:92px; border-radius:3px; background:linear-gradient(#3a3f45,#14171a); }
+  .btn-vol { position:absolute; left:-3px; top:170px; width:4px; height:56px; border-radius:3px; background:linear-gradient(#3a3f45,#14171a); }
+  .btn-vol2 { position:absolute; left:-3px; top:238px; width:4px; height:56px; border-radius:3px; background:linear-gradient(#3a3f45,#14171a); }
+  /* ---------- watch card ---------- */
+  .watch-card {
+    width:430px; border-radius:34px; overflow:hidden;
+    box-shadow:0 40px 90px rgba(0,0,0,.55), 0 0 0 1px rgba(255,255,255,.08);
+    position:relative;
+  }
+  .watch-card img { width:100%; display:block; }
+  .watch-card .glow {
+    position:absolute; inset:0;
+    background:radial-gradient(360px 300px at 50% 42%, rgba(51,199,214,.18), transparent 65%);
+    pointer-events:none;
+  }
+  .caption {
+    position:absolute; left:0; right:0; bottom:0; padding:26px 26px 22px;
+    background:linear-gradient(transparent, rgba(5,8,10,.82));
+  }
+  .caption .t { font-size:16px; font-weight:700; }
+  .caption .d { font-size:12px; color:#9aa7b2; margin-top:4px; }
+</style>
+</head>
+<body>
+  <div class="stage">
+    <div class="phone">
+      <div class="screen">
+        <div class="island"></div>
+        <div class="app">
+          <div>
+            <div class="top">
+              <div class="brand">Watch<span>QQ</span></div>
+              <div class="sub"><span class="dot"></span>在线</div>
+            </div>
+            <div class="sub">消息 · 来自手表的会话</div>
+          </div>
+          <div class="conv">
+            <div class="row">
+              <div class="ava a1"></div>
+              <div class="txt"><div class="name">世界情绪 ✦</div><div class="msg">忍术b打键盘歌扫两下…</div></div>
+              <div class="time">21:10</div>
+            </div>
+            <div class="row">
+              <div class="ava a2"></div>
+              <div class="txt"><div class="name">无欲 🍀</div><div class="msg">[表情包]</div></div>
+              <div class="time">21:06</div>
+            </div>
+            <div class="row">
+              <div class="ava a3"></div>
+              <div class="txt"><div class="name">奇 EndQ</div><div class="msg">收到，晚上回去弄</div></div>
+              <div class="badge">2</div>
+            </div>
+          </div>
+          <div class="composer">
+            <div class="ph">发消息…</div>
+            <div class="act"></div>
+            <div class="act"></div>
+          </div>
+        </div>
+      </div>
+      <div class="btn-power"></div>
+      <div class="btn-vol"></div>
+      <div class="btn-vol2"></div>
+    </div>
+
+    <div class="watch-card">
+      <img src="watch-list.jpg" alt="watch">
+      <div class="glow"></div>
+      <div class="caption">
+        <div class="t">Watch QQ · 腕上会话</div>
+        <div class="d">在线状态、未读角标、语音与表情</div>
+      </div>
+    </div>
+  </div>
+</body>
+</html>

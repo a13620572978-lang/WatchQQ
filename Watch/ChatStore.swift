@@ -81,26 +81,10 @@ final class ChatStore {
         }
     }
 
-    /// 写死的连接信息：局域网优先，出门自动走 Tailscale 隧道
-    static var endpoints: [String] { RemoteConfigStore.shared.orderedEndpoints }
+    /// 固定入口：HTTPS 443（Cloudflare 隧道 → 桥接）
+    static var endpoints: [String] { [RemoteConfigStore.shared.fixedEndpoint] }
 
-    static func allEndpoints() async -> [String] {
-        var list: [String] = []
-        if let live = await EndpointDiscovery.discoverEndpoint() { list.append(live) }
-        for item in endpoints where !list.contains(item) { list.append(item) }
-        return list
-    }
     static let bridgeToken = "wq_7Hq2nTk9cVbLm4Xz8YpR3sD6fG1jK5"
-    static let defaultToken = "wristfeed2026"
-
-    // MARK: - 连接
-
-
-    func start() async {
-        guard !started else { return }
-        started = true
-        await connect()
-    }
 
     func connect() async {
         stateText = "连接中…"
@@ -108,100 +92,61 @@ final class ChatStore {
         eventTask?.cancel()
         stateTask?.cancel()
 
-        var failures: [String] = []
-        let discovered = await ChatStore.allEndpoints()
-        let ordered = connectedBase == nil ? discovered : [connectedBase!] + discovered.filter { $0 != connectedBase }
-        for candidate in ordered {
-            guard let url = websocketBase(candidate) else { continue }
-            let client = OneBotClient(url: url, token: Self.defaultToken)
-            do {
-                let info = try await client.loginInfo()
-                self.client = client
-                serverText = candidate
-                connectedBase = candidate
-            Task { await RemoteConfigStore.shared.refresh(base: candidate) }
-                selfId = info.user_id
-                stateText = "已连接 · \(info.nickname)"
-                stateTask = Task { [weak self] in
-                    for await text in client.states {
-                        await MainActor.run { self?.stateText = text }
-                    }
+        let endpoint = RemoteConfigStore.shared.fixedEndpoint
+        guard let url = URL(string: endpoint) else {
+            stateText = "连接失败"
+            errorText = "入口无效：\(endpoint)"
+            return
+        }
+        let client = OneBotClient(url: url, token: Self.defaultToken)
+        do {
+            let ping = await ChatStore.pingProbe()
+            if let ping { stateText = "Ping \(ping)" }
+            let info = try await client.loginInfo()
+            self.client = client
+            serverText = endpoint
+            selfId = info.user_id
+            stateText = "已连接 · \(info.nickname)"
+            stateTask = Task { [weak self] in
+                for await text in client.states {
+                    await MainActor.run { self?.stateText = text }
                 }
-                eventTask = Task { [weak self] in
-                    for await event in client.events {
-                        await MainActor.run { self?.handleEvent(event) }
-                    }
+            }
+            eventTask = Task { [weak self] in
+                for await event in client.events {
+                    await MainActor.run { self?.handleEvent(event) }
                 }
-                await refreshTargets()
-                return
-            } catch {
-                // 每个候选都失败：把域名错误码也带上，方便判断是 DNS、超时还是 TLS
-                // LocalizedError 优先，否则 NSError 桥接会丢掉具体 message，只剩域名+错误码
-                let ns = error as NSError
-                let detail = (error as? LocalizedError)?.errorDescription ?? error.localizedDescription
-                failures.append("\(candidate)：\(detail) [\(ns.domain) \(ns.code)]")
             }
+            await refreshTargets()
+        } catch {
+            let ns = error as NSError
+            let detail = (error as? LocalizedError)?.errorDescription ?? error.localizedDescription
+            stateText = "连接失败"
+            errorText = "wss://wq.watchqq-nany.asia/ws\n\(detail)\n[\(ns.domain) \(ns.code)]"
         }
-        stateText = "连接失败"
-        if let host = URL(string: "wss://qq.watchqq-nany.asia")?.host {
-            failures.append("DNS：\(WSConnection.diagnoseDNS(host))")
-        }
-        // HTTP 探测：区分「手表没网」和「WebSocket 连不上」
-        if let probe = URL(string: "https://qq.watchqq-nany.asia/") {
-            do {
-                let (data, _) = try await BridgeSession.shared.data(from: probe)
-                failures.append("HTTP 探测：收到 \(data.count) 字节")
-            } catch {
-                let ns = error as NSError
-                failures.append("HTTP 探测失败：\(ns.code)")
-            }
-        }
-        // 手表屏幕窄：错误改成「域名 → 错误原因」短格式，保证完整可见
-        let short = failures.map { line -> String in
-            guard let sep = line.range(of: "：") else { return line }
-            let host = String(line[line.startIndex..<sep.lowerBound])
-            var rest = String(line[sep.upperBound...])
-            // 去掉末尾的 [NSError domain code]，把真正的错误原因留在前面
-            if let open = rest.range(of: "[", options: .backwards), rest.hasSuffix("]") {
-                rest = String(rest[rest.startIndex..<open.lowerBound]).trimmingCharacters(in: .whitespaces)
-            }
-            return "\(host) → \(String(rest.prefix(30)))"
-        }
-        stateText = "连接失败"
-        errorText = short.isEmpty ? "没有可用地址" : short.joined(separator: "\n")
     }
 
-    private func websocketBase(_ text: String) -> URL? {
-        guard let http = normalizedBase(text),
-              var components = URLComponents(url: http, resolvingAgainstBaseURL: false) else { return nil }
-        // 桥接（纯 HTTP）在 NAS 3003；局域网直连 IP、公网 qq 域名都统一走桥接。
-        // watchOS 的 URLSession WebSocket 连 Cloudflare 隧道不稳，公网也改走 HTTPS 桥接（隧道 443 → 3003）。
-        if let host = components.host, host.hasPrefix("192.168.") {
-            components.scheme = "http"
-            components.port = 3003
-        } else if let host = components.host, host.hasSuffix("watchqq-nany.asia") {
-            components.scheme = "https"
-            components.port = nil
-        } else {
-            switch http.scheme {
-            case "https", "wss": components.scheme = "wss"
-            case "ws": components.scheme = "ws"
-            default: break
-            }
+    /// 连接前先打一次 /ping，把路径、状态码、CF-Ray 和耗时记下来。
+    static func pingProbe() async -> String? {
+        var comps = URLComponents(string: RemoteConfigStore.shared.fixedEndpoint + "/ping")
+        comps?.queryItems = [URLQueryItem(name: "k", value: Self.bridgeToken)]
+        guard let url = comps?.url else { return nil }
+        var request = URLRequest(url: url)
+        request.timeoutInterval = 8
+        let start = Date()
+        do {
+            let (data, resp) = try await BridgeSession.shared.data(for: request)
+            let http = resp as? HTTPURLResponse
+            let code = http?.statusCode ?? -1
+            let ray = http?.value(forHTTPHeaderField: "CF-Ray") ?? "-"
+            let ms = Int(Date().timeIntervalSince(start) * 1000)
+            print("watchqq ping path=/ping status=\(code) cfray=\(ray) ms=\(ms) bytes=\(data.count)")
+            return "\(code) \(ms)ms"
+        } catch {
+            let ns = error as NSError
+            print("watchqq ping path=/ping error=\(ns.code) \(ns.localizedDescription)")
+            return "失败 \(ns.code)"
         }
-        if components.path.isEmpty { components.path = "/" }
-        return components.url
-    }
-
-    private func normalizedBase(_ text: String) -> URL? {
-        let raw = text.trimmingCharacters(in: .whitespaces)
-        guard !raw.isEmpty else { return nil }
-        let hasScheme = raw.contains("://")
-        let withScheme = hasScheme ? raw : "http://\(raw)"
-        guard var components = URLComponents(string: withScheme) else { return nil }
-        // 只写 IP 不写端口时按本地网关的默认端口补上；写了完整 URL（比如隧道地址）就原样用
-        if !hasScheme, components.port == nil { components.port = 3003 }
-        return components.url
     }
 
     // MARK: - 列表

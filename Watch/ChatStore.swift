@@ -1,4 +1,4 @@
-import AVFoundation
+﻿import AVFoundation
 import UIKit
 import Foundation
 import Observation
@@ -129,7 +129,7 @@ final class ChatStore {
             let ns = error as NSError
             let detail = (error as? LocalizedError)?.errorDescription ?? error.localizedDescription
             stateText = "连接失败"
-            errorText = "wss://wq.watchqq-nany.asia/ws\n\(detail)\n[\(ns.domain) \(ns.code)]"
+            errorText = "https://wq.watchqq-nany.asia\n\(detail)\n[\(ns.domain) \(ns.code)]"
         }
     }
 

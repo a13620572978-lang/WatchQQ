@@ -1,4 +1,4 @@
-import Foundation
+﻿import Foundation
 
 struct OneBotError: LocalizedError {
     let action: String
@@ -62,14 +62,12 @@ actor OneBotClient {
     func connect() async throws {
         if opened, conn != nil { return }
         stopped = false
-        // fixed entry: https -> wss, WebSocket only
-        var wsURL = url
+        // fixed entry: HTTPS goes through the bridge (/ping, /api/*, polling)
         if let scheme = url.scheme?.lowercased(), scheme == "http" || scheme == "https" {
-            var comps = URLComponents(url: url, resolvingAgainstBaseURL: false)
-            comps?.scheme = (scheme == "https") ? "wss" : "ws"
-            wsURL = comps?.url ?? url
+            try await connectBridge()
+            return
         }
-        let conn = WSConnection(url: wsURL, token: token)
+        let conn = WSConnection(url: url, token: token)
         self.conn = conn
         stateCont.yield("连接中…")
         conn.start(
@@ -362,8 +360,7 @@ actor OneBotClient {
 
     func call(_ action: String, _ params: [String: JSONAny] = [:]) async throws -> JSONAny {
         // fixed entry: WebSocket only
-        if conn == nil { try await connect() }
-        if conn == nil { try await connect() }
+        if bridgeBase == nil, conn == nil { try await connect() }
         let echo = UUID().uuidString
         let payload: [String: JSONAny] = [
             "action": .str(action),
@@ -402,7 +399,10 @@ actor OneBotClient {
         request.timeoutInterval = body.count > 400_000 ? 120 : 25
         request.httpBody = body
         let (data, response) = try await BridgeSession.shared.data(for: request)
-        guard (response as? HTTPURLResponse)?.statusCode == 200 else {
+        let httpCode = (response as? HTTPURLResponse)?.statusCode ?? 0
+        let cfRay = (response as? HTTPURLResponse)?.value(forHTTPHeaderField: "cf-ray") ?? "-"
+        print("watchqq POST /api/\(action) status=\(httpCode) cfray=\(cfRay) bytes=\(data.count)")
+        guard httpCode == 200 else {
             throw OneBotError(action: action, message: "桥接返回 HTTP \((response as? HTTPURLResponse)?.statusCode ?? 0)")
         }
         let value = (try? JSONDecoder().decode(JSONAny.self, from: data)) ?? .null

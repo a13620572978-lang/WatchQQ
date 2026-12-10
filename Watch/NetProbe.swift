@@ -39,7 +39,7 @@ enum NetProbe {
     static func probeHealthz() async -> Result {
         let reqId = UUID().uuidString
         var result = Result(requestId: reqId)
-        guard let url = URL(string: RemoteConfigStore.shared.fixedEndpoint + "/healthz") else {
+        guard let url = URL(string: RemoteConfig.fixedEndpoint + "/healthz") else {
             result.errorDomain = "WatchQQ"
             result.errorCode = -1
             return result

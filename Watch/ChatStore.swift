@@ -140,27 +140,19 @@ final class ChatStore {
     /// GET /healthz（与 WatchNetTest 相同的请求形态和 URLSession 配置）。
     /// 返回 nil 表示通过；返回字符串表示失败原因（含状态码或 NSError）。
     static func healthProbe() async -> String? {
-        let url = URL(string: RemoteConfigStore.shared.fixedEndpoint + "/healthz")!
-        let reqId = UUID().uuidString
-        var request = URLRequest(url: url)
-        request.httpMethod = "GET"
-        request.setValue(reqId, forHTTPHeaderField: "X-Request-ID")
-        request.timeoutInterval = 15
-        let start = Date()
-        do {
-            let (data, response) = try await BridgeSession.shared.data(for: request)
-            let code = (response as? HTTPURLResponse)?.statusCode ?? 0
-            let ms = Int(Date().timeIntervalSince(start) * 1000)
-            let rid = (response as? HTTPURLResponse)?.value(forHTTPHeaderField: "X-Request-ID") ?? reqId
-            print("watchqq GET /healthz status=\(code) reqid=\(rid) ms=\(ms) bytes=\(data.count)")
-            if code == 200 { return nil }
-            return "HTTP \(code) reqid=\(rid)"
-        } catch {
-            let ns = error as NSError
-            print("watchqq GET /healthz error \(ns.domain) \(ns.code) reqid=\(reqId)")
-            return "\(ns.domain) \(ns.code) reqid=\(reqId)"
+        // 与 WatchNetTest 完全相同的探测实现；首轮 -1003/超时重试，避开手表唤醒瞬间
+        var last: NetProbe.Result?
+        for attempt in 0..<3 {
+            if attempt > 0 { try? await Task.sleep(nanoseconds: 2_000_000_000) }
+            let r = await NetProbe.probeHealthz()
+            last = r
+            print("watchqq GET /healthz status=\(r.status) reqid=\(r.requestId) ms=\(r.durationMs) bytes=\(r.bytes) err=\(r.errorDomain ?? "-") \(r.errorCode ?? 0) path=\(r.finalPath)")
+            if r.ok { return nil }
+            if r.status != 0 { return "HTTP \(r.status) reqid=\(r.requestId)" }
         }
+        return last?.summary ?? "unknown"
     }
+
     /// 连接前先打一次 /ping，把路径、状态码、CF-Ray 和耗时记下来。
     static func pingProbe() async -> String? {
         var comps = URLComponents(string: RemoteConfigStore.shared.fixedEndpoint + "/ping")

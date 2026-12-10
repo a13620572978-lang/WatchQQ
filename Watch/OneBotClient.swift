@@ -161,72 +161,39 @@ actor OneBotClient {
         if base.path.hasSuffix("/") { base = base.deletingLastPathComponent() }
         bridgeBase = base
         bridgeEndpoint = base
-        // 公网线路偶尔抖一下（Cloudflare 边缘 502/1033），先重试三次再报错
-        var lastDetail = ""
-        for attempt in 0..<4 {
-            if attempt > 0 { try? await Task.sleep(nanoseconds: 1_500_000_000) }
-            // 依次尝试多种请求形态，绕开 Cloudflare 对手表请求的边缘 400
-            var pingURL = base.appendingPathComponent("ping")
-            if attempt == 3 {
-                var comps = URLComponents(url: pingURL, resolvingAgainstBaseURL: false)
-                comps?.queryItems = [URLQueryItem(name: "k", value: ChatStore.bridgeToken)]
-                pingURL = comps?.url ?? pingURL
+
+        let healthURL = base.appendingPathComponent("healthz")
+        let reqId = UUID().uuidString
+        var request = URLRequest(url: healthURL)
+        request.httpMethod = "GET"
+        request.setValue(reqId, forHTTPHeaderField: "X-Request-ID")
+        request.timeoutInterval = 15
+
+        let start = Date()
+        do {
+            let (data, response) = try await BridgeSession.shared.data(for: request)
+            let code = (response as? HTTPURLResponse)?.statusCode ?? 0
+            let ms = Int(Date().timeIntervalSince(start) * 1000)
+            let rid = (response as? HTTPURLResponse)?.value(forHTTPHeaderField: "X-Request-ID") ?? reqId
+            print("watchqq GET /healthz status=\(code) reqid=\(rid) ms=\(ms) bytes=\(data.count)")
+            if code == 200 {
+                await markOpen()
+                startPolling(base: base)
+                return
             }
-            var request = URLRequest(url: pingURL)
-            switch attempt {
-            case 0:
-                break   // 和根路径探测完全一样：默认 UA、无自定义头
-            case 1:
-                request.setValue("WatchQQ/79", forHTTPHeaderField: "User-Agent")
-            case 2:
-                request.setValue("*/*", forHTTPHeaderField: "Accept")
-                request.setValue("WatchQQ/79", forHTTPHeaderField: "User-Agent")
-                request.setValue("Bearer \(ChatStore.bridgeToken)", forHTTPHeaderField: "Authorization")
-            default:
-                request.setValue("*/*", forHTTPHeaderField: "Accept")
-                request.setValue("Bearer \(ChatStore.bridgeToken)", forHTTPHeaderField: "Authorization")
-            }
-            request.timeoutInterval = 12
-            do {
-                var (data, response) = try await BridgeSession.shared.data(for: request)
-                var code = (response as? HTTPURLResponse)?.statusCode ?? 0
-                if code != 200 {
-                    // 换系统共享会话再试一次：排除自定义 delegate/配置对请求的影响
-                    if let (data2, response2) = try? await URLSession.shared.data(for: request) {
-                        let code2 = (response2 as? HTTPURLResponse)?.statusCode ?? 0
-                        data = data2
-                        response = response2
-                        code = code2
-                    }
-                }
-                if code == 200 {
-                    _ = data
-                    await markOpen()
-                    startPolling(base: base)
-                    return
-                }
-                let text = String(data: data.prefix(200), encoding: .utf8) ?? ""
-                lastDetail = "HTTP \(code) \(text)"
-            } catch {
-                lastDetail = error.localizedDescription
-            }
-            // 兜底：ping 被 CDN 拦掉时，用根路径确认桥接是否在线（401/403 也算在线）
-            if attempt == 3 {
-                var rootReq = URLRequest(url: base)
-                rootReq.timeoutInterval = 12
-                if let (rootData, rootResp) = try? await BridgeSession.shared.data(for: rootReq),
-                   let rootCode = (rootResp as? HTTPURLResponse)?.statusCode, rootCode != 0, rootCode < 500 {
-                    _ = rootData
-                    lastDetail += "；根路径 \(rootCode)，桥接在线但 ping 被拦"
-                }
-            }
+            bridgeBase = nil
+            bridgeEndpoint = nil
+            throw OneBotError(action: "连接", message: "healthz HTTP \(code) reqid=\(rid)")
+        } catch {
+            bridgeBase = nil
+            bridgeEndpoint = nil
+            let ns = error as NSError
+            print("watchqq GET /healthz error \(ns.domain) \(ns.code) reqid=\(reqId)")
+            throw OneBotError(action: "连接", message: "healthz \(ns.domain) \(ns.code) reqid=\(reqId)")
         }
-        bridgeBase = nil
-        bridgeEndpoint = nil
-        throw OneBotError(action: "连接", message: "电脑端桥接没有响应（\(lastDetail)）")
     }
 
-    /// 公网长连接（SSE）会被 Cloudflare 断流：改成每 2 秒拉一次最近事件，短请求不怕断
+    ///公网长连接（SSE）会被 Cloudflare 断流：改成每 2 秒拉一次最近事件，短请求不怕断
     private func startPolling(base: URL) {
         sseTask?.cancel()
         sseTask = Task { [weak self] in

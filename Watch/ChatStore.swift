@@ -1,4 +1,4 @@
-﻿import AVFoundation
+import AVFoundation
 import UIKit
 import Foundation
 import Observation
@@ -107,8 +107,12 @@ final class ChatStore {
         }
         let client = OneBotClient(url: url, token: Self.defaultToken)
         do {
-            let ping = await ChatStore.pingProbe()
-            if let ping { stateText = "Ping \(ping)" }
+            let health = await ChatStore.healthProbe()
+            if let err = health {
+                stateText = "连接失败"
+                errorText = "https://wq.watchqq-nany.asia\nhealthz: \(err)"
+                return
+            }
             let info = try await client.loginInfo()
             self.client = client
             serverText = endpoint
@@ -133,6 +137,30 @@ final class ChatStore {
         }
     }
 
+    /// GET /healthz（与 WatchNetTest 相同的请求形态和 URLSession 配置）。
+    /// 返回 nil 表示通过；返回字符串表示失败原因（含状态码或 NSError）。
+    static func healthProbe() async -> String? {
+        let url = URL(string: RemoteConfigStore.shared.fixedEndpoint + "/healthz")!
+        let reqId = UUID().uuidString
+        var request = URLRequest(url: url)
+        request.httpMethod = "GET"
+        request.setValue(reqId, forHTTPHeaderField: "X-Request-ID")
+        request.timeoutInterval = 15
+        let start = Date()
+        do {
+            let (data, response) = try await BridgeSession.shared.data(for: request)
+            let code = (response as? HTTPURLResponse)?.statusCode ?? 0
+            let ms = Int(Date().timeIntervalSince(start) * 1000)
+            let rid = (response as? HTTPURLResponse)?.value(forHTTPHeaderField: "X-Request-ID") ?? reqId
+            print("watchqq GET /healthz status=\(code) reqid=\(rid) ms=\(ms) bytes=\(data.count)")
+            if code == 200 { return nil }
+            return "HTTP \(code) reqid=\(rid)"
+        } catch {
+            let ns = error as NSError
+            print("watchqq GET /healthz error \(ns.domain) \(ns.code) reqid=\(reqId)")
+            return "\(ns.domain) \(ns.code) reqid=\(reqId)"
+        }
+    }
     /// 连接前先打一次 /ping，把路径、状态码、CF-Ray 和耗时记下来。
     static func pingProbe() async -> String? {
         var comps = URLComponents(string: RemoteConfigStore.shared.fixedEndpoint + "/ping")

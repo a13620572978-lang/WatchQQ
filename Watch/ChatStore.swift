@@ -82,6 +82,13 @@ final class ChatStore {
     }
 
     /// 固定入口：HTTPS 443（Cloudflare 隧道 → 桥接）
+    static let defaultToken = "wristfeed2026"
+    func start() async {
+        guard !started else { return }
+        started = true
+        await connect()
+    }
+
     static var endpoints: [String] { [RemoteConfigStore.shared.fixedEndpoint] }
 
     static let bridgeToken = "wq_7Hq2nTk9cVbLm4Xz8YpR3sD6fG1jK5"

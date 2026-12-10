@@ -60,15 +60,16 @@ actor OneBotClient {
     // MARK: - 连接
 
     func connect() async throws {
-        if opened, conn != nil || bridgeBase != nil { return }
+        if opened, conn != nil { return }
         stopped = false
-        let scheme = url.scheme ?? ""
-        // 3003 是桥接端口；http(s) 或 3003 一律走桥接
-        if scheme == "http" || scheme == "https" || url.port == 3003 {
-            try await connectBridge()
-            return
+        // fixed entry: https -> wss, WebSocket only
+        var wsURL = url
+        if let scheme = url.scheme?.lowercased(), scheme == "http" || scheme == "https" {
+            var comps = URLComponents(url: url, resolvingAgainstBaseURL: false)
+            comps?.scheme = (scheme == "https") ? "wss" : "ws"
+            wsURL = comps?.url ?? url
         }
-        let conn = WSConnection(url: url, token: token)
+        let conn = WSConnection(url: wsURL, token: token)
         self.conn = conn
         stateCont.yield("连接中…")
         conn.start(
@@ -360,11 +361,8 @@ actor OneBotClient {
     nonisolated(unsafe) private(set) var bridgeEndpoint: URL?
 
     func call(_ action: String, _ params: [String: JSONAny] = [:]) async throws -> JSONAny {
-        // 只要地址是 http(s)，一律走桥接；bridgeBase 还没建立就补一次
-        if bridgeBase == nil, let scheme = url.scheme, scheme == "http" || scheme == "https" || url.port == 3003 {
-            try await connectBridge()
-        }
-        if bridgeBase != nil { return try await bridgeCall(action, params) }
+        // fixed entry: WebSocket only
+        if conn == nil { try await connect() }
         if conn == nil { try await connect() }
         let echo = UUID().uuidString
         let payload: [String: JSONAny] = [
